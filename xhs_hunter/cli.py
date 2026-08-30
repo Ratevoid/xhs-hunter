@@ -563,5 +563,262 @@ def cover_generate(title, category, style, output):
     ))
 
 
+from .github_trending import GitHubTrendingFinder
+from .ai_content_generator import AIContentGenerator
+
+
+# ============ github 命令组 ============
+
+@cli.group()
+def github():
+    """GitHub热门AI项目发现"""
+    pass
+
+
+@github.command("list")
+@click.option("--category", "-c", default=None, help="按分类筛选")
+@click.option("--limit", "-l", default=10, type=int, help="显示数量")
+@click.option("--sort", "-s", default="value",
+              type=click.Choice(["value", "stars", "newest"]),
+              help="排序方式")
+def github_list(category, limit, sort):
+    """列出热门AI项目"""
+    finder = GitHubTrendingFinder()
+
+    if category:
+        projects = finder.get_by_category(category)
+    else:
+        projects = finder.get_all_projects()
+
+    if sort == "stars":
+        projects = sorted(projects, key=lambda p: p.stars, reverse=True)
+    elif sort == "newest":
+        projects = sorted(projects, key=lambda p: p.created_at, reverse=True)
+    else:
+        projects = sorted(projects, key=lambda p: p.value_score, reverse=True)
+
+    projects = projects[:limit]
+
+    table = Table(title=f"GitHub热门AI项目（共{len(projects)}个）", show_lines=True)
+    table.add_column("项目", style="cyan", no_wrap=True)
+    table.add_column("星数", style="yellow", justify="right")
+    table.add_column("分类", style="magenta")
+    table.add_column("价值分", style="green", justify="right")
+    table.add_column("简介")
+
+    for p in projects:
+        table.add_row(
+            p.name[:25],
+            finder.format_stars(p.stars),
+            p.category[:12],
+            f"{p.value_score:.0f}",
+            p.description[:40] + "..." if len(p.description) > 40 else p.description
+        )
+
+    console.print(table)
+
+
+@github.command("categories")
+def github_categories():
+    """查看项目分类"""
+    finder = GitHubTrendingFinder()
+    cats = finder.get_categories()
+    console.print("\n[bold]项目分类:[/bold]\n")
+    for c in cats:
+        count = len(finder.get_by_category(c))
+        console.print(f"  [cyan]{c}[/cyan] - {count}个项目")
+
+
+@github.command("search")
+@click.argument("keyword")
+def github_search(keyword):
+    """搜索项目"""
+    finder = GitHubTrendingFinder()
+    results = finder.search_projects(keyword)
+
+    if not results:
+        console.print(f"[yellow]未找到包含'{keyword}'的项目[/yellow]")
+        return
+
+    console.print(f"\n[bold]找到{len(results)}个相关项目:[/bold]\n")
+    for p in results:
+        console.print(f"  [cyan]{p.name}[/cyan] ({finder.format_stars(p.stars)}星)")
+        console.print(f"    {p.description[:60]}")
+        console.print(f"    👉 {p.url}\n")
+
+
+@github.command("digest")
+@click.option("--count", "-n", default=5, type=int, help="精选数量")
+@click.option("--output", "-o", default=None, help="输出到JSON文件")
+def github_digest(count, output):
+    """生成项目精选摘要"""
+    finder = GitHubTrendingFinder()
+    digest = finder.generate_digest(count)
+
+    console.print(Panel.fit(
+        f"[bold]精选{digest['count']}个高价值AI项目[/bold]\n"
+        f"生成时间: {digest['generated_at'][:19]}",
+        title="GitHub项目精选",
+        border_style="cyan"
+    ))
+
+    for i, p in enumerate(digest["projects"], 1):
+        console.print(f"\n[bold yellow]{i}. {p['name']}[/bold yellow] ({p['stars']}星)")
+        console.print(f"   分类: {p['category']} | 价值分: {p['value_score']:.0f}")
+        console.print(f"   {p['description'][:70]}")
+        console.print(f"   🔥 {p['why_viral'][:60]}")
+        console.print(f"   👉 {p['url']}")
+
+    if output:
+        with open(output, "w", encoding="utf-8") as f:
+            json.dump(digest, f, ensure_ascii=False, indent=2)
+        console.print(f"\n[green]摘要已保存到: {output}[/green]")
+
+
+# ============ ai 命令组（AI资讯内容生成） ============
+
+@cli.group()
+def ai():
+    """AI资讯内容生成"""
+    pass
+
+
+@ai.command("templates")
+def ai_templates():
+    """查看文案模板列表"""
+    gen = AIContentGenerator()
+    templates = gen.get_template_list()
+    console.print("\n[bold]可用文案模板:[/bold]\n")
+    for t in templates:
+        console.print(f"  [cyan]{t['key']}[/cyan] - {t['name']}: {t['description']}")
+
+
+@ai.command("generate")
+@click.option("--project", "-p", default=None, help="指定项目名称（不指定则自动选）")
+@click.option("--template", "-t", default="tool_review",
+              type=click.Choice(["tool_review", "news_break", "tutorial", "list", "comparison"]),
+              help="文案模板")
+@click.option("--output", "-o", default=None, help="输出到Markdown文件")
+def ai_generate(project, template, output):
+    """生成单篇AI资讯文案"""
+    gen = AIContentGenerator()
+    finder = GitHubTrendingFinder()
+
+    if project:
+        results = finder.search_projects(project)
+        if not results:
+            console.print(f"[red]未找到项目: {project}[/red]")
+            return
+        target = results[0]
+    else:
+        target = finder.get_top_projects(1)[0]
+
+    result = gen.generate_from_project(target, template)
+
+    console.print(Panel.fit(
+        f"[bold green]文案生成成功！[/bold green]\n\n"
+        f"项目: {result['project']['name']}\n"
+        f"模板: {result['template_type']}\n"
+        f"字数: {result['word_count']}\n"
+        f"标题变体: {len(result['title_variants'])}个",
+        title="AI资讯文案",
+        border_style="green"
+    ))
+
+    console.print("\n[bold magenta]📝 标题变体（A/B测试用）:[/bold magenta]")
+    for i, t in enumerate(result["title_variants"], 1):
+        console.print(f"  {i}. {t}")
+
+    console.print("\n[bold blue]📄 完整文案:[/bold blue]")
+    console.print(result["full_body"])
+
+    console.print(f"\n[bold yellow]🎨 封面AI绘图提示词:[/bold yellow]")
+    console.print(result["cover_prompt"][:150] + "...")
+
+    if output:
+        with open(output, "w", encoding="utf-8") as f:
+            f.write(f"# {result['title_variants'][0]}\n\n")
+            f.write(f"**项目**: {result['project']['name']}\n")
+            f.write(f"**模板**: {result['template_type']}\n")
+            f.write(f"**字数**: {result['word_count']}\n\n")
+            f.write("## 标题变体\n\n")
+            for i, t in enumerate(result["title_variants"], 1):
+                f.write(f"{i}. {t}\n")
+            f.write(f"\n## 正文\n\n{result['full_body']}\n\n")
+            f.write(f"## 封面提示词\n\n{result['cover_prompt']}\n")
+        console.print(f"\n[green]文案已保存到: {output}[/green]")
+
+
+@ai.command("batch")
+@click.option("--count", "-n", default=5, type=int, help="生成数量")
+@click.option("--categories", "-c", default=None, help="按分类筛选（逗号分隔）")
+@click.option("--output-dir", "-o", default="ai_drafts", help="输出目录")
+def ai_batch(count, categories, output_dir):
+    """批量生成AI资讯内容"""
+    import os
+    gen = AIContentGenerator()
+
+    cat_list = categories.split(",") if categories else None
+    results = gen.generate_batch(count, categories=cat_list)
+
+    os.makedirs(output_dir, exist_ok=True)
+
+    console.print(Panel.fit(
+        f"[bold green]批量生成成功！[/bold green]\n"
+        f"生成数量: {len(results)}篇\n"
+        f"输出目录: {output_dir}",
+        title="批量生成",
+        border_style="green"
+    ))
+
+    for i, result in enumerate(results, 1):
+        filename = f"ai_{i}_{result['project']['name'][:20]}.md"
+        filepath = os.path.join(output_dir, filename)
+
+        with open(filepath, "w", encoding="utf-8") as f:
+            f.write(f"# {result['title_variants'][0]}\n\n")
+            f.write(f"**项目**: {result['project']['name']} ({result['project']['stars']}星)\n")
+            f.write(f"**模板**: {result['template_type']}\n")
+            f.write(f"**字数**: {result['word_count']}\n\n")
+            f.write("## 标题变体\n\n")
+            for j, t in enumerate(result["title_variants"], 1):
+                f.write(f"{j}. {t}\n")
+            f.write(f"\n## 正文\n\n{result['full_body']}\n\n")
+            f.write(f"## 封面提示词\n\n{result['cover_prompt']}\n")
+
+        console.print(f"  [{i}] {result['project']['name'][:25]:25s} -> {filename}")
+
+    console.print(f"\n[green]全部保存到 {output_dir}/ 目录[/green]")
+
+
+@ai.command("list-content")
+@click.option("--count", "-n", default=10, type=int, help="项目数量")
+def ai_list_content(count):
+    """列出可用于生成内容的项目"""
+    finder = GitHubTrendingFinder()
+    projects = finder.get_top_projects(count)
+
+    table = Table(title=f"可生成内容的AI项目（Top {count}）", show_lines=True)
+    table.add_column("#", style="cyan", justify="right")
+    table.add_column("项目", style="yellow")
+    table.add_column("星数", justify="right")
+    table.add_column("分类", style="magenta")
+    table.add_column("价值分", justify="right", style="green")
+    table.add_column("难度")
+
+    for i, p in enumerate(projects, 1):
+        table.add_row(
+            str(i),
+            p.name[:22],
+            finder.format_stars(p.stars),
+            p.category[:10],
+            f"{p.value_score:.0f}",
+            p.difficulty
+        )
+
+    console.print(table)
+    console.print("\n[bold]使用方法:[/bold] python -m xhs_hunter.cli ai generate -p <项目名>")
+
+
 if __name__ == "__main__":
     cli()
