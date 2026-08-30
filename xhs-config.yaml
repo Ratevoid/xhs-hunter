@@ -1,0 +1,35 @@
+account:
+  bio: ''
+  nickname: ''
+  username: ''
+ai:
+  api_key: ''
+  base_url: ''
+  enabled: false
+  model: gpt-4o
+  provider: openai
+content:
+  best_post_times:
+  - '12:00'
+  - '18:00'
+  - '21:00'
+  image_count: 6
+  note_type: image
+  posts_per_week: 3
+data_tracking:
+  auto_export: true
+  check_interval_hours: 24
+  enabled: true
+image_generation:
+  api_key: ''
+  enabled: false
+  provider: dalle
+  size: 1024x1536
+monetization:
+  primary: 商单+带货
+  secondary: 知识付费
+  target_monthly_income: 5000
+project:
+  category: 职场搞钱
+  name: 职场搞钱研究所
+  target_audience: 25-35岁上班族
